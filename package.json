@@ -1,0 +1,32 @@
+{
+  "name": "@rodzman/mcp-markdown-kb",
+  "version": "0.1.0",
+  "description": "MCP server that turns a folder of Markdown notes into a searchable knowledge base: BM25 full-text search, tags, wikilink backlinks, and note resources.",
+  "license": "MIT",
+  "author": "Rodzman",
+  "type": "module",
+  "bin": {
+    "mcp-markdown-kb": "./dist/cli.js"
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && chmod +x dist/cli.js",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "start": "node dist/cli.js",
+    "dev": "node src/cli.ts",
+    "check": "npm run typecheck && npm test && npm run build"
+  },
+  "keywords": ["mcp", "model-context-protocol", "markdown", "knowledge-base", "search", "bm25", "claude"],
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "zod": "^4.5.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.3"
+  }
+}
