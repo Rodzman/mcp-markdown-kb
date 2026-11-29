@@ -31,10 +31,21 @@ Plain Markdown works as-is. The parser additionally understands:
 - **Frontmatter** between `---` fences: `title`, `tags: [a, b]` or a `- item` list,
   and any other `key: value` pairs (kept in `frontmatter`). This is a small
   YAML subset, not a full YAML parser.
+- **Inline tags**: Obsidian-style `#tag` and nested `#area/topic` anywhere in
+  the body, merged with the frontmatter tags (lower-cased, deduplicated). A tag
+  must start a line or follow whitespace and cannot be only digits (`#2024`
+  is not a tag). Fenced code blocks (```` ``` ```` and `~~~`), inline code and
+  heading lines are ignored, so `## Notes #x` and `` `#include` `` add no tags.
 - **Titles**: frontmatter `title`, else the first `#` heading, else the file name.
 - **Links**: `[[Wiki links]]`, `[[Wiki links|alias]]`, `[[Note#heading]]`, and
-  `[text](relative/path.md)`. Wikilinks resolve by title, file name, or path,
-  case-insensitively.
+  `[text](relative/path.md)`.
+  - Wikilinks resolve by title, file name, or path from the root,
+    case-insensitively.
+  - Markdown links resolve relative to the folder of the note that contains
+    them, as on GitHub: `[r](../rate.md)` in `sub/note.md` points at
+    `rate.md`. A leading `/` means the root. If nothing exists at that path,
+    the target is tried from the root, then by title or file name. A link that
+    climbs above the root falls back to matching its file name.
 
 Hidden folders and `node_modules` are skipped.
 
@@ -43,9 +54,8 @@ Hidden folders and `node_modules` are skipped.
 Requires Node 22.18+.
 
 ```sh
-npm install
-npm run build
-node dist/cli.js ~/notes        # or: MARKDOWN_KB_DIR=~/notes node dist/cli.js
+npx -y @rodzman/mcp-markdown-kb ~/notes
+# or: MARKDOWN_KB_DIR=~/notes npx -y @rodzman/mcp-markdown-kb
 ```
 
 The server speaks MCP over stdio. Logs go to stderr so they never corrupt the
@@ -59,8 +69,8 @@ Add to `claude_desktop_config.json`:
 {
   "mcpServers": {
     "markdown-kb": {
-      "command": "node",
-      "args": ["/absolute/path/to/mcp-markdown-kb/dist/cli.js", "/absolute/path/to/notes"]
+      "command": "npx",
+      "args": ["-y", "@rodzman/mcp-markdown-kb", "/absolute/path/to/notes"]
     }
   }
 }
@@ -69,11 +79,42 @@ Add to `claude_desktop_config.json`:
 ### Claude Code
 
 ```sh
-claude mcp add markdown-kb -- node /absolute/path/to/mcp-markdown-kb/dist/cli.js /absolute/path/to/notes
+claude mcp add markdown-kb -- npx -y @rodzman/mcp-markdown-kb /absolute/path/to/notes
 ```
 
 Then ask things like "what do my notes say about rate limiting?" or "which
 notes link to the API gateway design doc?".
+
+### From a clone
+
+```sh
+npm install
+npm run build
+node dist/cli.js ~/notes
+```
+
+## Using it as a library
+
+The package also exports the pieces behind the server (ESM only):
+
+```ts
+import { KnowledgeBase, createServer } from '@rodzman/mcp-markdown-kb';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+
+const kb = new KnowledgeBase('/path/to/notes');
+await kb.load();
+
+kb.search('sliding window', { tag: 'backend', limit: 5 });
+kb.backlinks('rate-limiting.md');
+
+// Or embed the MCP server in your own process:
+await createServer(kb).connect(new StdioServerTransport());
+```
+
+Also exported: `parseNote`, `parseFrontmatter`, `extractInlineTags`,
+`fileStem`, `Bm25Index`, `tokenize`, `snippet`, `SERVER_NAME`,
+`SERVER_VERSION` and the `Note`, `SearchResult`, `SearchOptions`,
+`SearchHit` and `Bm25Options` types.
 
 ## Development
 
@@ -96,6 +137,7 @@ src/search.ts     tokenizer + BM25 index + snippet extraction
 src/kb.ts         walk the folder, build the index, resolve links, backlinks
 src/server.ts     McpServer: tools and the note:/// resource template
 src/cli.ts        argument handling and the stdio transport
+src/index.ts      library entry point (re-exports, no side effects)
 ```
 
 Design notes:

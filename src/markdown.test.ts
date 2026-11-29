@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseFrontmatter, parseNote } from './markdown.ts';
+import { extractInlineTags, parseFrontmatter, parseNote } from './markdown.ts';
 
 const when = new Date('2026-01-01T00:00:00Z');
 
@@ -31,6 +31,8 @@ describe('parseNote', () => {
     assert.deepEqual(note.headings, ['Top', 'Sub']);
     assert.deepEqual(note.tags, ['backend', 'algo']);
     assert.deepEqual(note.links, ['Other Note', 'Third', './sub/doc.md']);
+    assert.deepEqual(note.wikilinks, ['Other Note', 'Third']);
+    assert.deepEqual(note.markdownLinks, ['./sub/doc.md']);
     assert.equal(note.body.startsWith('# Top'), true);
     assert.equal(note.modifiedAt, when.toISOString());
     assert.ok(note.wordCount > 5);
@@ -38,5 +40,55 @@ describe('parseNote', () => {
 
   it('accepts a comma-separated tags string', () => {
     assert.deepEqual(parseNote('---\ntags: x, y\n---\n', 'n.md', when).tags, ['x', 'y']);
+  });
+});
+
+describe('extractInlineTags', () => {
+  it('finds Obsidian-style #tags at line start or after whitespace, normalised and deduplicated', () => {
+    assert.deepEqual(
+      extractInlineTags('#Idea at the start, then #idea again and #projeto/alfa.\nTabs\t#tab_1 and #kebab-case; nested #a/b/ trailing slash.'),
+      ['idea', 'projeto/alfa', 'tab_1', 'kebab-case', 'a/b'],
+    );
+  });
+
+  it('accepts non-ASCII letters', () => {
+    assert.deepEqual(extractInlineTags('Notas sobre #ação e #café'), ['ação', 'café']);
+  });
+
+  it('ignores heading lines, including tags written inside a heading', () => {
+    assert.deepEqual(extractInlineTags('# Title\n## Notes #inheading\n   ### Indented #alsoheading\nbody #kept'), ['kept']);
+  });
+
+  it('ignores fenced code blocks with ``` and ~~~, including longer and unclosed fences', () => {
+    const body = [
+      '#before',
+      '```sh',
+      '# comment #notatag',
+      '```',
+      '~~~',
+      '#nottag',
+      '~~~',
+      '````md',
+      '```',
+      '#stillcode',
+      '````',
+      '#after',
+      '```',
+      '#unclosed',
+    ].join('\n');
+    assert.deepEqual(extractInlineTags(body), ['before', 'after']);
+  });
+
+  it('ignores inline code, URL fragments, wikilink and md-link anchors, entities, escapes and numbers', () => {
+    const body =
+      'Use `#include` and ``a `#b` c``; see https://x.com/page#frag, [[Note#Heading]], [d](doc.md#sec), &#123;, \\#escaped, issue #123, #2024/11 and #real.';
+    assert.deepEqual(extractInlineTags(body), ['real']);
+  });
+});
+
+describe('parseNote tags', () => {
+  it('merges frontmatter tags with inline #tags, without duplicates', () => {
+    const note = parseNote(['---', 'tags: [Backend]', '---', '# Heading #nope', 'Body #backend #redis', '```', '#code', '```'].join('\n'), 'n.md', when);
+    assert.deepEqual(note.tags, ['backend', 'redis']);
   });
 });

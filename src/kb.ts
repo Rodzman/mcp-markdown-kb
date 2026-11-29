@@ -1,5 +1,5 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
-import { join, relative, resolve, sep } from 'node:path';
+import { join, posix, relative, resolve, sep } from 'node:path';
 import { fileStem, parseNote, type Note } from './markdown.ts';
 import { Bm25Index, snippet } from './search.ts';
 
@@ -95,12 +95,39 @@ export class KnowledgeBase {
     return path ? this.#notes.get(path) : undefined;
   }
 
+  /**
+   * Resolve a `[text](target.md)` link written inside the note at `fromPath`.
+   *
+   * - `../x.md`, `x.md`, `./x.md` are resolved against the folder of `fromPath`
+   *   (standard Markdown semantics); `/x.md` is resolved against the KB root.
+   * - If nothing exists there, fall back to `resolveLink` (root path, title or
+   *   file stem), so links that worked before keep working.
+   * - If the target climbs above the root, fall back to matching its file name.
+   */
+  resolveMarkdownLink(target: string, fromPath: string): Note | undefined {
+    const posixTarget = toPosix(target);
+    if (/^[a-z][a-z0-9+.-]*:/i.test(posixTarget)) return undefined; // http:, mailto:, ...
+    const joined = posixTarget.startsWith('/')
+      ? posix.normalize(posixTarget.slice(1))
+      : posix.normalize(posix.join(posix.dirname(fromPath), posixTarget));
+    if (joined === '..' || joined.startsWith('../')) {
+      const stem = fileStem(joined).toLowerCase();
+      const path = this.#aliases.get(stem);
+      return path ? this.#notes.get(path) : undefined;
+    }
+    const path = this.#aliases.get(joined.toLowerCase());
+    return (path ? this.#notes.get(path) : undefined) ?? this.resolveLink(posixTarget);
+  }
+
   /** Notes whose links resolve to `path`. */
   backlinks(path: string): Note[] {
     const target = this.get(path);
     if (!target) return [];
     return this.list().filter(
-      (n) => n.path !== target.path && n.links.some((l) => this.resolveLink(l)?.path === target.path),
+      (n) =>
+        n.path !== target.path &&
+        (n.wikilinks.some((l) => this.resolveLink(l)?.path === target.path) ||
+          n.markdownLinks.some((l) => this.resolveMarkdownLink(l, n.path)?.path === target.path)),
     );
   }
 
