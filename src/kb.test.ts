@@ -1,5 +1,9 @@
-import { describe, it } from 'node:test';
+import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { KnowledgeBase } from './kb.ts';
 import { loadFixtureKb } from './test-helpers.ts';
 
 describe('KnowledgeBase', () => {
@@ -50,5 +54,58 @@ describe('KnowledgeBase', () => {
     assert.equal(kb.get('../../etc/passwd'), undefined);
     assert.equal(kb.get('/etc/passwd'), undefined);
     assert.equal(kb.get('./recipe.md')?.path, 'recipe.md');
+  });
+
+  describe('relative markdown links', () => {
+    let root: string;
+    let kb: KnowledgeBase;
+
+    before(async () => {
+      root = await mkdtemp(join(tmpdir(), 'mdkb-links-'));
+      const files: Record<string, string> = {
+        'rate.md': '# Rate\n',
+        'other.md': '# Other\n',
+        'sub/child.md': '# Child\nSee [rate](../rate.md) and [sibling](./sibling.md#top) and [same](sibling.md).\n',
+        'sub/sibling.md': '# Sibling\nRoot-relative [other](/other.md).\n',
+        'sub/deep/leaf.md': '# Leaf\nUp two: [rate](../../rate.md). Escapes root: [other](../../../outside/other.md). External: [x](https://example.com/rate.md).\n',
+        'projects/legacy.md': '# Legacy\nWritten from the root: [sibling](sub/sibling.md).\n',
+      };
+      for (const [rel, body] of Object.entries(files)) {
+        await mkdir(dirname(join(root, rel)), { recursive: true });
+        await writeFile(join(root, rel), body);
+      }
+      kb = new KnowledgeBase(root);
+      await kb.load();
+    });
+
+    after(() => rm(root, { recursive: true, force: true }));
+
+    it('resolves ../ from the linking note folder (sub/ -> ../rate.md)', () => {
+      assert.equal(kb.resolveMarkdownLink('../rate.md', 'sub/child.md')?.path, 'rate.md');
+      assert.deepEqual(
+        kb.backlinks('rate.md').map((n) => n.path),
+        ['sub/child.md', 'sub/deep/leaf.md'],
+      );
+    });
+
+    it('resolves ./ and bare names against the note folder, / against the root', () => {
+      assert.equal(kb.resolveMarkdownLink('./sibling.md', 'sub/child.md')?.path, 'sub/sibling.md');
+      assert.equal(kb.resolveMarkdownLink('sibling.md', 'sub/child.md')?.path, 'sub/sibling.md');
+      assert.equal(kb.resolveMarkdownLink('/other.md', 'sub/sibling.md')?.path, 'other.md');
+    });
+
+    it('falls back to root-relative resolution for links that worked before', () => {
+      assert.equal(kb.resolveMarkdownLink('sub/sibling.md', 'projects/legacy.md')?.path, 'sub/sibling.md');
+      assert.deepEqual(
+        kb.backlinks('sub/sibling.md').map((n) => n.path),
+        ['projects/legacy.md', 'sub/child.md'],
+      );
+    });
+
+    it('falls back to the file name when a link escapes the root, and ignores URLs', () => {
+      assert.equal(kb.resolveMarkdownLink('../../../outside/other.md', 'sub/deep/leaf.md')?.path, 'other.md');
+      assert.equal(kb.resolveMarkdownLink('https://example.com/rate.md', 'sub/deep/leaf.md'), undefined);
+      assert.equal(kb.resolveMarkdownLink('../missing.md', 'sub/child.md'), undefined);
+    });
   });
 });

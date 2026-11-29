@@ -1,9 +1,13 @@
+import { readFileSync } from 'node:fs';
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import * as z from 'zod';
 import type { KnowledgeBase } from './kb.ts';
 
 export const SERVER_NAME = 'markdown-kb';
-export const SERVER_VERSION = '0.1.0';
+/** Read from package.json, which sits one level above both src/ and dist/. */
+export const SERVER_VERSION: string = (
+  JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
+).version;
 
 function text(value: unknown) {
   return { content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] };
