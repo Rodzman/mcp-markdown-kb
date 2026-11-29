@@ -92,3 +92,51 @@ describe('parseNote tags', () => {
     assert.deepEqual(note.tags, ['backend', 'redis']);
   });
 });
+
+describe('headings', () => {
+  it('ignores heading-like lines inside fenced code blocks', () => {
+    const note = parseNote(['# Real', '```sh', '# just a comment', '```', '~~~', '## also code', '~~~', '## Second'].join('\n'), 'n.md', when);
+    assert.deepEqual(note.headings, ['Real', 'Second']);
+  });
+
+  it('does not take the title from a comment inside a code block', () => {
+    assert.equal(parseNote(['```py', '# comment', '```', 'text'].join('\n'), 'dir/my-note.md', when).title, 'my-note');
+  });
+
+  it('parses setext headings, including multi-line ones', () => {
+    const note = parseNote(['Title', '=====', '', 'Two', 'lines', '---', '', 'body'].join('\n'), 'n.md', when);
+    assert.deepEqual(note.headings, ['Title', 'Two lines']);
+    assert.equal(note.title, 'Title');
+  });
+
+  it('does not treat thematic breaks, list items, quotes or indented code as setext headings', () => {
+    const body = ['para', '', '---', '- item', '---', '> quote', '---', '    indented code', '---', '* item', '  continued', '---'].join('\n');
+    assert.deepEqual(parseNote(body, 'n.md', when).headings, []);
+  });
+
+  it('follows CommonMark for ATX closing sequences and indentation', () => {
+    const note = parseNote(['# Learn C#', '## Title ##', '   ### Indented', '    # four spaces is code', '#5 bolts is text', '#'].join('\n'), 'n.md', when);
+    assert.deepEqual(note.headings, ['Learn C#', 'Title', 'Indented']);
+  });
+});
+
+describe('inline tags, extended', () => {
+  it('ignores tags written in setext heading lines', () => {
+    assert.deepEqual(extractInlineTags(['Big #nope', '===', 'body #yes'].join('\n')), ['yes']);
+  });
+
+  it('accepts a tag right after an opening parenthesis', () => {
+    assert.deepEqual(extractInlineTags('Done (#paren) but not [#bracket] or a#b'), ['paren']);
+  });
+});
+
+describe('markdown link targets', () => {
+  it('decodes %20, accepts <...> destinations, drops anchors and titles', () => {
+    const note = parseNote(
+      '[a](minha%20nota.md) [b](<outra nota.md#sec>) [c](x.md "Title") [d](y.md#top \'t\') [e](bad%zz.md) [f](no spaces allowed.md)',
+      'n.md',
+      when,
+    );
+    assert.deepEqual(note.markdownLinks, ['minha nota.md', 'outra nota.md', 'x.md', 'y.md', 'bad%zz.md']);
+  });
+});

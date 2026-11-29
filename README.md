@@ -33,14 +33,20 @@ Plain Markdown works as-is. The parser additionally understands:
   YAML subset, not a full YAML parser.
 - **Inline tags**: Obsidian-style `#tag` and nested `#area/topic` anywhere in
   the body, merged with the frontmatter tags (lower-cased, deduplicated). A tag
-  must start a line or follow whitespace and cannot be only digits (`#2024`
-  is not a tag). Fenced code blocks (```` ``` ```` and `~~~`), inline code and
-  heading lines are ignored, so `## Notes #x` and `` `#include` `` add no tags.
-- **Titles**: frontmatter `title`, else the first `#` heading, else the file name.
+  must start a line or follow whitespace or `(`, and cannot be only digits
+  (`#2024` is not a tag). Fenced code blocks (```` ``` ```` and `~~~`), inline
+  code and heading lines are ignored, so `## Notes #x` and `` `#include` `` add
+  no tags.
+- **Headings**: ATX (`## Heading`) and setext (a line underlined with `===` or
+  `---`), following CommonMark. Lines inside fenced code blocks are never
+  headings, so a `# comment` in a shell snippet is not one.
+- **Titles**: frontmatter `title`, else the first heading, else the file name.
 - **Links**: `[[Wiki links]]`, `[[Wiki links|alias]]`, `[[Note#heading]]`, and
   `[text](relative/path.md)`.
   - Wikilinks resolve by title, file name, or path from the root,
     case-insensitively.
+  - Markdown links may point at names with spaces as `my%20note.md` or
+    `<my note.md>`, and may carry a `"title"`.
   - Markdown links resolve relative to the folder of the note that contains
     them, as on GitHub: `[r](../rate.md)` in `sub/note.md` points at
     `rate.md`. A leading `/` means the root. If nothing exists at that path,
@@ -121,7 +127,7 @@ Also exported: `parseNote`, `parseFrontmatter`, `extractInlineTags`,
 ```sh
 npm run typecheck   # tsc over source and tests
 npm test            # node --test, no test framework dependency
-npm run build       # emits dist/
+npm run build       # cleans and emits dist/
 npm run dev -- ./test/fixtures/notes   # run from source, no build step
 ```
 
