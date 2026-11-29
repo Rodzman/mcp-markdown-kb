@@ -65,7 +65,8 @@ describe('KnowledgeBase', () => {
       const files: Record<string, string> = {
         'rate.md': '# Rate\n',
         'other.md': '# Other\n',
-        'sub/child.md': '# Child\nSee [rate](../rate.md) and [sibling](./sibling.md#top) and [same](sibling.md).\n',
+        'sub/child.md': '# Child\nSee [rate](../rate.md) and [sibling](./sibling.md#top) and [same](sibling.md). Spaces: [n](minha%20nota.md) [n2](<minha nota.md>).\n',
+        'sub/minha nota.md': '# Minha nota\n',
         'sub/sibling.md': '# Sibling\nRoot-relative [other](/other.md).\n',
         'sub/deep/leaf.md': '# Leaf\nUp two: [rate](../../rate.md). Escapes root: [other](../../../outside/other.md). External: [x](https://example.com/rate.md).\n',
         'projects/legacy.md': '# Legacy\nWritten from the root: [sibling](sub/sibling.md).\n',
@@ -100,6 +101,10 @@ describe('KnowledgeBase', () => {
         kb.backlinks('sub/sibling.md').map((n) => n.path),
         ['projects/legacy.md', 'sub/child.md'],
       );
+    });
+
+    it('resolves links to file names with spaces (%20 and <...>)', () => {
+      assert.deepEqual(kb.backlinks('sub/minha nota.md').map((n) => n.path), ['sub/child.md']);
     });
 
     it('falls back to the file name when a link escapes the root, and ignores URLs', () => {
