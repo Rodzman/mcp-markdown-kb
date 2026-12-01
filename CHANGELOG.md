@@ -6,8 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Search indexes every script: Cyrillic, Greek, Arabic, Hebrew, Devanagari,
+  Korean, and Chinese, Japanese and Thai (split into words with
+  `Intl.Segmenter`). Before, only `a-z` and `0-9` were indexed. Result order
+  can change for existing knowledge bases.
+- Accents are stripped from Latin and Greek letters only; Cyrillic `й` and `ё`
+  are kept.
+- Common Portuguese words (`de`, `para`, `com`, ...) are ignored in search,
+  alongside the English list.
+
 ### Fixed
 
+- Snippets now centre on accented words when the query has no accents
+  (`acao` finds `Ação`), and on whole words only.
 - `[[wikilinks]]` and `[text](note.md)` links inside fenced code blocks and
   inline code are no longer counted in `links` or in backlinks. Links in
   headings still count.
