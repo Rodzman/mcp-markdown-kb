@@ -23,12 +23,13 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "mcp-markdown-kb": "./dist/cli.js"
+    "mcp-markdown-kb": "dist/cli.js"
   },
   "files": [
     "dist/**/*.js",
     "dist/**/*.d.ts",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "engines": {

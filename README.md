@@ -14,7 +14,7 @@ startup with a small BM25 implementation written for this project.
 | Tool | What it does |
 | --- | --- |
 | `search_notes` | BM25 full-text search. Title, tags and headings are weighted above body text. Optional `tag` filter. Returns path, score and a snippet per hit. |
-| `read_note` | Full body plus metadata (title, tags, headings, outgoing links, word count, modified time). |
+| `read_note` | Full body plus metadata: title, tags, headings, outgoing links (`links`, split into `wikilinks` and `markdownLinks`), word count, modified time. |
 | `list_notes` | Every note, optionally filtered by tag. |
 | `get_backlinks` | Notes that link to a given note through `[[wikilinks]]` or relative `.md` links. |
 | `list_tags` | Tag cloud with counts. |
@@ -54,6 +54,17 @@ Plain Markdown works as-is. The parser additionally understands:
     climbs above the root falls back to matching its file name.
 
 Hidden folders and `node_modules` are skipped.
+
+### Known limitations
+
+- **Search is tuned for Latin-script text.** The tokenizer keeps only `a-z`
+  and `0-9` after stripping accents, so `ação` matches `acao`, but words in
+  scripts such as Cyrillic, Greek or CJK are not indexed. Stopwords are
+  English only.
+- **Links inside code blocks still count.** A `[[link]]` or `[text](note.md)`
+  written inside a fenced code block shows up in `links` and in backlinks.
+- **Only `.md` links are followed.** Markdown links to `.markdown` or `.MD`
+  files are not recognised, although those files are indexed.
 
 ## Running it
 
@@ -101,7 +112,12 @@ node dist/cli.js ~/notes
 
 ## Using it as a library
 
-The package also exports the pieces behind the server (ESM only):
+The package also exports the pieces behind the server (ESM only). Install it
+together with the MCP SDK if you want to use the SDK's transports directly:
+
+```sh
+npm install @rodzman/mcp-markdown-kb @modelcontextprotocol/sdk
+```
 
 ```ts
 import { KnowledgeBase, createServer } from '@rodzman/mcp-markdown-kb';
@@ -154,6 +170,18 @@ Design notes:
   for the read-only ones.
 - Only two runtime dependencies: the MCP SDK and Zod (which the SDK uses for
   input validation and JSON Schema generation).
+
+## Releasing
+
+Publishing is done by GitHub Actions (`.github/workflows/publish.yml`):
+
+1. Bump `version` in `package.json` (and `package-lock.json`, e.g. with
+   `npm version 0.3.0 --no-git-tag-version`), update `CHANGELOG.md`, merge.
+2. Publish a GitHub Release whose tag is `v` plus that version, e.g. `v0.3.0`.
+   A release marked as pre-release is published under the npm `next` tag.
+
+The workflow checks that the tag matches `package.json`, runs the full
+check, and publishes with provenance using the `NPM_TOKEN` repository secret.
 
 ## License
 
