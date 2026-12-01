@@ -55,12 +55,19 @@ Plain Markdown works as-is. The parser additionally understands:
 
 Hidden folders and `node_modules` are skipped.
 
+Search works in any script. Words are split with `Intl.Segmenter`, so text
+written without spaces (Chinese, Japanese, Thai) is indexed too. Matching
+ignores case and accents on Latin and Greek letters (`acao` finds `ação`);
+Cyrillic letters such as `й` and `ё` are kept as they are. Common English and
+Portuguese words (`the`, `de`, `para`, ...) are ignored.
+
 ### Known limitations
 
-- **Search is tuned for Latin-script text.** The tokenizer keeps only `a-z`
-  and `0-9` after stripping accents, so `ação` matches `acao`, but words in
-  scripts such as Cyrillic, Greek or CJK are not indexed. Stopwords are
-  English only.
+- **Chinese and Japanese word boundaries come from ICU's dictionary.** A
+  query is split the same way as the notes, which usually lines up, but a
+  word can occasionally be split differently in a short query than in a
+  sentence, and the split may change with the ICU version of the runtime.
+  Stopwords exist only for English and Portuguese.
 - **Indented code blocks are not treated as code.** Links and `#tags` inside
   fenced code blocks (` ``` ` or `~~~`) and inline code are ignored, but a
   block indented with four spaces is read as ordinary text.

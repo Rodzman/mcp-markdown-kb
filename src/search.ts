@@ -8,17 +8,59 @@ export interface SearchHit<Id> {
 }
 
 const STOPWORDS = new Set([
+  // English
   'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'for', 'from', 'has', 'he', 'in', 'is', 'it', 'its',
   'of', 'on', 'or', 'that', 'the', 'to', 'was', 'were', 'will', 'with', 'this', 'these', 'those',
+  // Portuguese (written without accents, as tokens are compared after stripping them)
+  'ao', 'aos', 'com', 'como', 'da', 'das', 'de', 'do', 'dos', 'em', 'essa', 'esse', 'esta', 'este', 'isso',
+  'isto', 'mas', 'na', 'nas', 'no', 'nos', 'os', 'ou', 'para', 'pela', 'pelas', 'pelo', 'pelos', 'por',
+  'que', 'se', 'um', 'uma', 'umas', 'uns',
 ]);
 
+/**
+ * Word segmentation for every script, including those written without spaces
+ * (Chinese, Japanese, Thai). A fixed locale keeps results independent of the
+ * machine's default locale.
+ */
+const SEGMENTER = new Intl.Segmenter('en', { granularity: 'word' });
+/**
+ * Combining diacritical marks (U+0300-U+036F) after a Latin or Greek letter,
+ * once decomposed with NFKD. Only those are removed (`ação` -> `acao`,
+ * `γειά` -> `γεια`): in Cyrillic `й` and `ё` are letters of their own.
+ */
+const DIACRITICS_RE = /(?<=[\p{Script=Latin}\p{Script=Greek}][\u0300-\u036f]*)[\u0300-\u036f]+/gu;
+/** Anything that is not a letter, digit or combining mark splits a word (`snake_case`, `can't`, `3.14`). */
+const SPLIT_RE = /[^\p{L}\p{N}\p{M}]+/u;
+/** Scripts where a single character is often a whole word (Chinese/Japanese kanji, Korean syllables). */
+const SINGLE_CHAR_WORD_RE = /^[\p{Script=Han}\p{Script=Hangul}]$/u;
+
+interface Token {
+  readonly term: string;
+  /** Offset in the original text of the word the term came from. */
+  readonly index: number;
+}
+
+/**
+ * Split text into search terms with their position in the original text.
+ * Words are found with `Intl.Segmenter`, lower-cased, stripped of accents on
+ * Latin and Greek letters (`ação` -> `acao`), split again on punctuation, and filtered: stopwords and
+ * one-character terms are dropped, except single Han or Hangul characters.
+ */
+function tokens(text: string): Token[] {
+  const out: Token[] = [];
+  for (const { segment, index, isWordLike } of SEGMENTER.segment(text)) {
+    if (!isWordLike) continue;
+    const normalized = segment.toLowerCase().normalize('NFKD').replace(DIACRITICS_RE, '').normalize('NFC');
+    for (const term of normalized.split(SPLIT_RE)) {
+      if (STOPWORDS.has(term)) continue;
+      if (term.length > 1 || SINGLE_CHAR_WORD_RE.test(term)) out.push({ term, index });
+    }
+  }
+  return out;
+}
+
 export function tokenize(text: string): string[] {
-  return text
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '') // strip diacritics
-    .split(/[^a-z0-9]+/)
-    .filter((t) => t.length > 1 && !STOPWORDS.has(t));
+  return tokens(text).map((t) => t.term);
 }
 
 export interface Bm25Options {
@@ -102,15 +144,13 @@ export class Bm25Index<Id> {
   }
 }
 
-/** Return a short excerpt around the first occurrence of any query term. */
+/**
+ * Return a short excerpt around the first word of `text` that matches a query
+ * term. Matching uses the same normalisation as the index, so `acao` finds `Ação`.
+ */
 export function snippet(text: string, query: string, radius = 80): string {
-  const terms = tokenize(query);
-  const lower = text.toLowerCase();
-  let at = -1;
-  for (const term of terms) {
-    const i = lower.indexOf(term);
-    if (i !== -1 && (at === -1 || i < at)) at = i;
-  }
+  const terms = new Set(tokenize(query));
+  const at = terms.size === 0 ? -1 : (tokens(text).find((t) => terms.has(t.term))?.index ?? -1);
   const collapsed = (s: string) => s.replace(/\s+/g, ' ').trim();
   if (at === -1) return collapsed(text.slice(0, radius * 2)) + (text.length > radius * 2 ? '…' : '');
   const start = Math.max(0, at - radius);
