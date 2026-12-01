@@ -1,12 +1,16 @@
 name: publish
 
+# Publishes to npm with trusted publishing (OIDC): no npm token is stored.
+# Requires a trusted publisher on npmjs.com for this package that points at
+# repository Rodzman/mcp-markdown-kb and workflow file publish.yml.
+
 on:
   release:
     types: [published]
 
 permissions:
   contents: read
-  id-token: write # npm provenance
+  id-token: write # OIDC for npm trusted publishing and provenance
 
 jobs:
   publish:
@@ -18,9 +22,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
+          # No registry-url: the .npmrc it writes adds a token line that
+          # would take precedence over OIDC.
           cache: npm
           cache-dependency-path: package-lock.json
+      - name: Use npm 11 (trusted publishing needs npm 11.5.1 or later)
+        run: |
+          npm install -g npm@11
+          npm --version
       - name: Check that the tag matches package.json
         env:
           TAG: ${{ github.event.release.tag_name }}
@@ -34,7 +43,6 @@ jobs:
       # prepublishOnly runs typecheck, tests and build before publishing.
       - name: Publish
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
           if [ "$PRERELEASE" = "true" ]; then

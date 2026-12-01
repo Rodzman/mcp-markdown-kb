@@ -22,3 +22,25 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  # Runs the suite and the server on the Bun runtime. Dependencies still come
+  # from package-lock.json; Bun is not the project's package manager.
+  bun:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: oven-sh/setup-bun@v2
+      - run: npm ci
+      - run: bun --version
+      - run: bun test
+      - name: MCP server answers initialize on the Bun runtime
+        run: |
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' \
+            | timeout 20 bun src/cli.ts test/fixtures/notes \
+            | tee /dev/stderr \
+            | grep -q '"serverInfo":{"name":"markdown-kb"'

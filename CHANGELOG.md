@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Releases are published with npm trusted publishing (OIDC) instead of an
+  npm token.
+- CI also runs the tests and the MCP server on Bun.
+
 ## [0.2.0] - 2026-12-01
 
 First version published to npm.

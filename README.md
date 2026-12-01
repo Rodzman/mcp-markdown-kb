@@ -147,6 +147,12 @@ npm run build       # cleans and emits dist/
 npm run dev -- ./test/fixtures/notes   # run from source, no build step
 ```
 
+[Bun](https://bun.sh) works for local development too: `bun install`,
+`bun test` and `bun src/cli.ts ./test/fixtures/notes` all run as-is, and CI
+also runs the tests and the server on Bun. `package-lock.json` stays the
+project's lockfile, so `bun.lock` is git-ignored. Releases are published with
+`npm`, because `bun publish` cannot generate provenance statements.
+
 Tests spin up the real server and a real MCP client joined by the SDK's
 `InMemoryTransport`, so the protocol layer (schemas, tool listing, resource
 templates) is exercised end to end without spawning a process.
@@ -181,7 +187,9 @@ Publishing is done by GitHub Actions (`.github/workflows/publish.yml`):
    A release marked as pre-release is published under the npm `next` tag.
 
 The workflow checks that the tag matches `package.json`, runs the full
-check, and publishes with provenance using the `NPM_TOKEN` repository secret.
+check, and publishes with provenance through npm trusted publishing (OIDC),
+so no npm token is stored in the repository. The package's settings on
+npmjs.com must list this repository and `publish.yml` as a trusted publisher.
 
 ## License
 
