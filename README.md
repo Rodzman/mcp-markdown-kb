@@ -147,6 +147,12 @@ npm run build       # cleans and emits dist/
 npm run dev -- ./test/fixtures/notes   # run from source, no build step
 ```
 
+[Bun](https://bun.sh) works for local development too: `bun install`,
+`bun test` and `bun src/cli.ts ./test/fixtures/notes` all run as-is, and CI
+also runs the tests and the server on Bun. `package-lock.json` stays the
+project's lockfile, so `bun.lock` is git-ignored. Releases are published with
+`npm`, because `bun publish` cannot generate provenance statements.
+
 Tests spin up the real server and a real MCP client joined by the SDK's
 `InMemoryTransport`, so the protocol layer (schemas, tool listing, resource
 templates) is exercised end to end without spawning a process.

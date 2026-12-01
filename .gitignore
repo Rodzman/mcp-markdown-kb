@@ -1,3 +1,6 @@
 node_modules/
 dist/
 *.tgz
+# npm (package-lock.json) is the source of truth; Bun lockfiles stay local.
+bun.lock
+bun.lockb
