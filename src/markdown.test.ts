@@ -140,3 +140,53 @@ describe('markdown link targets', () => {
     assert.deepEqual(note.markdownLinks, ['minha nota.md', 'outra nota.md', 'x.md', 'y.md', 'bad%zz.md']);
   });
 });
+
+describe('links and code', () => {
+  it('ignores links in fenced code blocks (``` and ~~~, longer and unclosed fences)', () => {
+    const note = parseNote(
+      [
+        'Real [[Kept]] and [k](kept.md).',
+        '```',
+        '[[InBackticks]] [x](backticks.md)',
+        '```',
+        '~~~~md',
+        '[[InTildes]] [y](tildes.md)',
+        '~~~~',
+        'After [[AlsoKept]].',
+        '````',
+        '[[Unclosed]] [z](unclosed.md)',
+      ].join('\n'),
+      'n.md',
+      when,
+    );
+    assert.deepEqual(note.wikilinks, ['Kept', 'AlsoKept']);
+    assert.deepEqual(note.markdownLinks, ['kept.md']);
+    assert.deepEqual(note.links, ['Kept', 'AlsoKept', 'kept.md']);
+  });
+
+  it('ignores links in inline code, including double-backtick spans', () => {
+    const note = parseNote('Use `[[Literal]]` or ``[a](lit.md)`` but see [[Real]] and [b](real.md).', 'n.md', when);
+    assert.deepEqual(note.wikilinks, ['Real']);
+    assert.deepEqual(note.markdownLinks, ['real.md']);
+  });
+
+  it('keeps links whose text is inline code', () => {
+    const note = parseNote('See [`config.md`](config.md).', 'n.md', when);
+    assert.deepEqual(note.markdownLinks, ['config.md']);
+  });
+
+  it('keeps links in ATX and setext headings', () => {
+    const note = parseNote(['## See [[Atx Link]]', 'About [doc](setext.md)', '---', 'body'].join('\n'), 'n.md', when);
+    assert.deepEqual(note.wikilinks, ['Atx Link']);
+    assert.deepEqual(note.markdownLinks, ['setext.md']);
+  });
+
+  it('leaves the body, word count and inline tags unchanged', () => {
+    const raw = ['Text #tag', '```', '[[Code]] #notag', '```'].join('\n');
+    const note = parseNote(raw, 'n.md', when);
+    assert.equal(note.body, raw);
+    assert.ok(note.body.includes('[[Code]]'));
+    assert.deepEqual(note.tags, ['tag']);
+    assert.equal(note.wordCount, 6);
+  });
+});

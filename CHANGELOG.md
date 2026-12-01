@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `[[wikilinks]]` and `[text](note.md)` links inside fenced code blocks and
+  inline code are no longer counted in `links` or in backlinks. Links in
+  headings still count.
+
 ## [0.2.1] - 2026-12-01
 
 No changes to the library or the server.
