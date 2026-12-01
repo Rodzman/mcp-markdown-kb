@@ -8,7 +8,10 @@ export interface Note {
   readonly headings: readonly string[];
   /** Note body without frontmatter. */
   readonly body: string;
-  /** All link targets found in the note: `wikilinks` followed by `markdownLinks`. */
+  /**
+   * All link targets found in the note: `wikilinks` followed by `markdownLinks`.
+   * Links in fenced code blocks and inline code are ignored; links in headings count.
+   */
   readonly links: readonly string[];
   /** Raw `[[Wiki link]]` targets. Resolved globally (title, file stem or root-relative path). */
   readonly wikilinks: readonly string[];
@@ -120,16 +123,24 @@ export function scanBody(body: string): BodyScan {
 }
 
 /**
+ * Join the lines of the given kinds and blank out inline code spans, so that
+ * nothing written as code (fenced blocks or `inline`) is parsed as a tag or link.
+ */
+function proseText(scan: BodyScan, kinds: readonly LineKind[]): string {
+  return scan.lines
+    .filter((l) => kinds.includes(l.kind))
+    .map((l) => l.text)
+    .join('\n')
+    .replace(INLINE_CODE_RE, ' ');
+}
+
+/**
  * Extract `#tags` from a note body, skipping fenced code blocks (``` and ~~~),
  * inline code spans and heading lines (ATX `## Notes #x` and setext).
  * Returned tags are lower-cased, without the `#`, in order of first appearance.
  */
 export function extractInlineTags(body: string, scan: BodyScan = scanBody(body)): string[] {
-  const text = scan.lines
-    .filter((l) => l.kind === 'text')
-    .map((l) => l.text)
-    .join('\n')
-    .replace(INLINE_CODE_RE, ' ');
+  const text = proseText(scan, ['text']);
   const tags: string[] = [];
   for (const m of text.matchAll(INLINE_TAG_RE)) {
     const tag = (m[1] as string).replace(/\/+$/, '').toLowerCase();
@@ -212,10 +223,12 @@ export function parseNote(raw: string, path: string, modifiedAt: Date): Note {
   const fmTags = Array.isArray(rawTags) ? rawTags : typeof rawTags === 'string' ? rawTags.split(/[,\s]+/) : [];
   const tags = [...fmTags, ...extractInlineTags(body, scan)];
 
+  // Links count in text and headings, but not in fenced code blocks or inline code.
+  const linkText = proseText(scan, ['text', 'heading']);
   const wikilinks: string[] = [];
-  for (const m of body.matchAll(WIKILINK_RE)) wikilinks.push((m[1] as string).trim());
+  for (const m of linkText.matchAll(WIKILINK_RE)) wikilinks.push((m[1] as string).trim());
   const markdownLinks: string[] = [];
-  for (const m of body.matchAll(MD_LINK_RE)) markdownLinks.push(decodeTarget((m[1] ?? m[2]) as string));
+  for (const m of linkText.matchAll(MD_LINK_RE)) markdownLinks.push(decodeTarget((m[1] ?? m[2]) as string));
 
   return {
     path,

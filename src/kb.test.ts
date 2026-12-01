@@ -113,4 +113,28 @@ describe('KnowledgeBase', () => {
       assert.equal(kb.resolveMarkdownLink('../missing.md', 'sub/child.md'), undefined);
     });
   });
+
+  describe('links inside code', () => {
+    let root: string;
+    let kb: KnowledgeBase;
+
+    before(async () => {
+      root = await mkdtemp(join(tmpdir(), 'mdkb-code-'));
+      const files: Record<string, string> = {
+        'target.md': '# Target\n',
+        'real.md': '# Real\nSee [[Target]].\n',
+        'fenced.md': '# Fenced\n```\n[[Target]] [t](target.md)\n```\n',
+        'inline.md': '# Inline\nWrite `[[Target]]` or `[t](target.md)`.\n',
+      };
+      for (const [rel, body] of Object.entries(files)) await writeFile(join(root, rel), body);
+      kb = new KnowledgeBase(root);
+      await kb.load();
+    });
+
+    after(() => rm(root, { recursive: true, force: true }));
+
+    it('does not count links in fenced or inline code as backlinks', () => {
+      assert.deepEqual(kb.backlinks('target.md').map((n) => n.path), ['real.md']);
+    });
+  });
 });

@@ -61,8 +61,9 @@ Hidden folders and `node_modules` are skipped.
   and `0-9` after stripping accents, so `ação` matches `acao`, but words in
   scripts such as Cyrillic, Greek or CJK are not indexed. Stopwords are
   English only.
-- **Links inside code blocks still count.** A `[[link]]` or `[text](note.md)`
-  written inside a fenced code block shows up in `links` and in backlinks.
+- **Indented code blocks are not treated as code.** Links and `#tags` inside
+  fenced code blocks (` ``` ` or `~~~`) and inline code are ignored, but a
+  block indented with four spaces is read as ordinary text.
 - **Only `.md` links are followed.** Markdown links to `.markdown` or `.MD`
   files are not recognised, although those files are indexed.
 
