@@ -120,6 +120,51 @@ claude mcp add markdown-kb -- npx -y @rodzman/mcp-markdown-kb /absolute/path/to/
 Then ask things like "what do my notes say about rate limiting?" or "which
 notes link to the API gateway design doc?".
 
+### Over HTTP
+
+The server can also speak MCP over Streamable HTTP, for clients that connect
+to a URL instead of starting a process:
+
+```sh
+npx -y @rodzman/mcp-markdown-kb --http ~/notes
+# [markdown-kb] listening on http://127.0.0.1:3000/mcp
+```
+
+| Option | Environment | Default |
+| --- | --- | --- |
+| `--http` | | off (stdio) |
+| `--port <n>` | `MARKDOWN_KB_PORT` | `3000` |
+| `--host <addr>` | `MARKDOWN_KB_HOST` | `127.0.0.1` |
+| | `MARKDOWN_KB_TOKEN` | none |
+
+- By default it listens on `127.0.0.1` only, so other machines cannot reach
+  it. Requests whose `Host` or `Origin` header names anything other than
+  `localhost`, `127.0.0.1` or `[::1]` get `403`, which stops web pages from
+  reaching it through DNS rebinding.
+- Set `MARKDOWN_KB_TOKEN` to require `Authorization: Bearer <token>` (the token
+  is read from the environment, not from a flag, so it does not show up in
+  `ps`). On any address other than loopback, such as `--host 0.0.0.0`, the
+  token is required and the server will not start without it. The `Host`
+  check is then skipped, and the token is the only protection: use HTTPS in
+  front of it (a reverse proxy) if the traffic leaves your machine.
+- Each client gets its own session (`Mcp-Session-Id`), and all sessions share
+  one index. File changes reach every session as
+  `notifications/resources/list_changed`.
+- `Ctrl+C` or `SIGTERM` closes the sessions and stops the server.
+
+Claude Code:
+
+```sh
+claude mcp add --transport http markdown-kb http://127.0.0.1:3000/mcp
+# with a token:
+claude mcp add --transport http markdown-kb http://127.0.0.1:3000/mcp \
+  --header "Authorization: Bearer $MARKDOWN_KB_TOKEN"
+```
+
+For Claude Desktop, keep the stdio configuration above. Its remote
+connectors connect from Anthropic's cloud and need a public HTTPS URL, so
+they cannot reach a server on `127.0.0.1`.
+
 ### From a clone
 
 ```sh
@@ -138,7 +183,7 @@ npm install @rodzman/mcp-markdown-kb @modelcontextprotocol/sdk
 ```
 
 ```ts
-import { KnowledgeBase, createServer } from '@rodzman/mcp-markdown-kb';
+import { KnowledgeBase, createServer, startHttpServer } from '@rodzman/mcp-markdown-kb';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 
 const kb = new KnowledgeBase('/path/to/notes');
@@ -155,13 +200,18 @@ const watcher = kb.watch({ onChange: ({ updated, removed }) => console.error(upd
 
 // Or embed the MCP server in your own process:
 await createServer(kb).connect(new StdioServerTransport());
+
+// Or serve it over Streamable HTTP (one MCP server per session):
+const http = await startHttpServer(kb, { port: 3000, token: process.env.MY_TOKEN });
+console.error(http.url); // http://127.0.0.1:3000/mcp
+// ... await http.close();
 ```
 
 Also exported: `parseNote`, `parseFrontmatter`, `extractInlineTags`,
-`fileStem`, `Bm25Index`, `tokenize`, `snippet`, `SERVER_NAME`,
-`SERVER_VERSION` and the `Note`, `SearchResult`, `SearchOptions`,
-`RefreshResult`, `WatchOptions`, `Watcher`, `SearchHit` and `Bm25Options`
-types.
+`fileStem`, `Bm25Index`, `tokenize`, `snippet`, `isLoopback`, `MCP_PATH`,
+`SERVER_NAME`, `SERVER_VERSION` and the `Note`, `SearchResult`, `SearchOptions`,
+`RefreshResult`, `WatchOptions`, `Watcher`, `HttpServer`, `HttpServerOptions`,
+`SearchHit` and `Bm25Options` types.
 
 ## Development
 
