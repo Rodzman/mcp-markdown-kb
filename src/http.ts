@@ -17,6 +17,14 @@ export interface HttpServerOptions {
    * Optional on a loopback address, required on any other address.
    */
   readonly token?: string;
+  /**
+   * Close a session after this many milliseconds with no open request or
+   * stream, so clients that vanish without ending their session do not pile
+   * up. Default 30 minutes.
+   */
+  readonly sessionIdleMs?: number;
+  /** Most sessions open at once; further initialize requests get 503. Default 100. */
+  readonly maxSessions?: number;
 }
 
 export interface HttpServer {
@@ -34,12 +42,22 @@ export interface HttpServer {
 export const MCP_PATH = '/mcp';
 /** Largest request body accepted, in bytes. */
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
+const DEFAULT_SESSION_IDLE_MS = 30 * 60 * 1000;
+const DEFAULT_MAX_SESSIONS = 100;
 /** Host names a browser can only reach on this machine. */
 const LOOPBACK_NAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
 /** True for addresses that only accept connections from this machine. */
 export function isLoopback(host: string): boolean {
   return LOOPBACK_NAMES.has(host.toLowerCase()) || /^127(?:\.\d{1,3}){3}$/.test(host);
+}
+
+interface Session {
+  readonly transport: StreamableHTTPServerTransport;
+  readonly server: McpServer;
+  /** Requests and streams of this session still open. */
+  active: number;
+  idleTimer: ReturnType<typeof setTimeout> | undefined;
 }
 
 class HttpError extends Error {
@@ -61,14 +79,38 @@ export async function startHttpServer(kb: KnowledgeBase, options: HttpServerOpti
   const host = options.host ?? '127.0.0.1';
   const port = options.port ?? 3000;
   const token = options.token || undefined;
+  const sessionIdleMs = options.sessionIdleMs ?? DEFAULT_SESSION_IDLE_MS;
+  const maxSessions = options.maxSessions ?? DEFAULT_MAX_SESSIONS;
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`Invalid port: ${port}`);
+  if (!(sessionIdleMs > 0)) throw new Error(`Invalid sessionIdleMs: ${sessionIdleMs}`);
+  if (!Number.isInteger(maxSessions) || maxSessions < 1) throw new Error(`Invalid maxSessions: ${maxSessions}`);
   const loopback = isLoopback(host);
   if (!loopback && !token) {
     throw new Error(`Listening on ${host} exposes your notes to the network: set MARKDOWN_KB_TOKEN to require a token.`);
   }
   const tokenDigest = token ? sha256(token) : undefined;
 
-  const sessions = new Map<string, { transport: StreamableHTTPServerTransport; server: McpServer }>();
+  const sessions = new Map<string, Session>();
+
+  /**
+   * Count `res` as activity on `session` until it closes. When nothing is left
+   * open, start the idle timer; a request or stream arriving first stops it.
+   */
+  const track = (session: Session, res: ServerResponse): void => {
+    session.active++;
+    clearTimeout(session.idleTimer);
+    session.idleTimer = undefined;
+    res.once('close', () => {
+      session.active--;
+      if (session.active > 0) return;
+      if (!session.transport.sessionId) {
+        void session.server.close(); // initialize failed: no session to keep
+        return;
+      }
+      session.idleTimer = setTimeout(() => void session.server.close(), sessionIdleMs);
+      session.idleTimer.unref();
+    });
+  };
 
   const check = (req: IncomingMessage): void => {
     if (loopback) {
@@ -99,24 +141,29 @@ export async function startHttpServer(kb: KnowledgeBase, options: HttpServerOpti
     if (typeof sessionId === 'string') {
       const session = sessions.get(sessionId);
       if (!session) throw new HttpError(404, 'Session not found');
+      track(session, res);
       await session.transport.handleRequest(req, res, body);
       return;
     }
     if (req.method !== 'POST' || !isInitializeRequest(body)) {
       throw new HttpError(400, 'Bad Request: send an initialize request to start a session');
     }
+    if (sessions.size >= maxSessions) throw new HttpError(503, 'Too many sessions: end one before starting another');
 
     const server = createServer(kb);
     const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
       onsessioninitialized: (id) => {
-        sessions.set(id, { transport, server });
+        sessions.set(id, session);
       },
     });
+    const session: Session = { transport, server, active: 0, idleTimer: undefined };
     transport.onclose = () => {
+      clearTimeout(session.idleTimer);
       if (transport.sessionId) sessions.delete(transport.sessionId);
     };
     await server.connect(transport);
+    track(session, res);
     await transport.handleRequest(req, res, body);
   };
 

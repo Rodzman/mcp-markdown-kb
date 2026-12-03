@@ -131,6 +131,45 @@ describe('HTTP server on a loopback address', () => {
   });
 });
 
+describe('HTTP session limits', () => {
+  it('closes a session once its client is gone for sessionIdleMs, but not while its stream is open', async () => {
+    const http = await startHttpServer(await loadFixtureKb(), { port: 0, sessionIdleMs: 300 });
+    try {
+      const live = await connect(http.url);
+      const gone = await connect(http.url);
+      await live.listTools();
+      await gone.listTools();
+      // Close without DELETE, as a crashed client would: the session is left behind.
+      await gone.close();
+      assert.equal(http.sessions, 2);
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      assert.equal(http.sessions, 1, 'the abandoned session expires');
+      // The live client kept its GET stream open the whole time, so its session survives.
+      const { tools } = await live.listTools();
+      assert.ok(tools.length > 0);
+      await live.close();
+    } finally {
+      await http.close();
+    }
+  });
+
+  it('answers 503 to initialize beyond maxSessions, and rejects bad limits', async () => {
+    const kb = await loadFixtureKb();
+    await assert.rejects(startHttpServer(kb, { port: 0, maxSessions: 0 }), /Invalid maxSessions/);
+    await assert.rejects(startHttpServer(kb, { port: 0, sessionIdleMs: 0 }), /Invalid sessionIdleMs/);
+    const http = await startHttpServer(kb, { port: 0, maxSessions: 1 });
+    try {
+      const client = await connect(http.url);
+      assert.equal(await post(http.url, JSON.stringify(INITIALIZE)), 503);
+      await (client.transport as StreamableHTTPClientTransport).terminateSession();
+      await client.close();
+      assert.equal(await post(http.url, JSON.stringify(INITIALIZE)), 200);
+    } finally {
+      await http.close();
+    }
+  });
+});
+
 describe('HTTP server with a token', () => {
   let http: HttpServer;
   const token = 'test-token-123';
@@ -171,28 +210,40 @@ describe('HTTP server with a token', () => {
 describe('CLI --http', () => {
   const FIXTURES = fileURLToPath(new URL('../test/fixtures/notes/', import.meta.url));
 
+  /** The caller's environment without MARKDOWN_KB_* settings, so a local token, host or port cannot change the test. */
+  function cleanEnv(): NodeJS.ProcessEnv {
+    return Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('MARKDOWN_KB_')));
+  }
+
   /** Run the CLI and collect its stderr until it exits. */
-  async function run(args: string[], env: Record<string, string> = {}): Promise<{ code: number | null; stderr: string }> {
-    const child = spawn(process.execPath, [CLI, ...args], { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, ...env } });
+  async function run(args: string[]): Promise<{ code: number | null; stderr: string }> {
+    const child = spawn(process.execPath, [CLI, ...args], { stdio: ['ignore', 'ignore', 'pipe'], env: cleanEnv() });
     let stderr = '';
     child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
-    const [code] = await within(once(child, 'exit'), 10000, 'the CLI to exit');
-    return { code: code as number | null, stderr };
+    try {
+      const [code] = await within(once(child, 'exit'), 10000, 'the CLI to exit');
+      return { code: code as number | null, stderr };
+    } finally {
+      // On a timeout the child is still running; it must not keep the test runner alive.
+      child.kill('SIGKILL');
+    }
   }
 
   it('rejects --port without --http, and a non-loopback --host without a token', async () => {
-    const env = { MARKDOWN_KB_TOKEN: '' };
-    const noHttp = await run(['--port', '3000', FIXTURES], env);
+    const noHttp = await run(['--port', '3000', FIXTURES]);
     assert.equal(noHttp.code, 2);
     assert.match(noHttp.stderr, /need --http/);
-    const exposed = await run(['--http', '--host', '0.0.0.0', '--port', '0', FIXTURES], env);
+    const exposed = await run(['--http', '--host', '0.0.0.0', '--port', '0', FIXTURES]);
     assert.equal(exposed.code, 1);
     assert.match(exposed.stderr, /MARKDOWN_KB_TOKEN/);
   });
 
   it('serves over HTTP with stdin closed, and stops on SIGTERM', async () => {
     // stdin is closed from the start, as for a background service: that must not stop the server.
-    const child = spawn(process.execPath, [CLI, '--http', '--port', '0', FIXTURES], { stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = spawn(process.execPath, [CLI, '--http', '--port', '0', FIXTURES], {
+      stdio: ['ignore', 'ignore', 'pipe'],
+      env: cleanEnv(),
+    });
     let stderr = '';
     const listening = new Promise<string>((resolve) => {
       child.stderr.on('data', (chunk: Buffer) => {

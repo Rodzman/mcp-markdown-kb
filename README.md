@@ -150,6 +150,11 @@ npx -y @rodzman/mcp-markdown-kb --http ~/notes
 - Each client gets its own session (`Mcp-Session-Id`), and all sessions share
   one index. File changes reach every session as
   `notifications/resources/list_changed`.
+- A session whose client has gone (no request or stream open) for 30 minutes
+  is closed; its next request gets `404`, which under the MCP spec tells the
+  client to start a new session. At most 100 sessions are open at once, and
+  further clients get `503`. Both limits can be changed in the library
+  (`sessionIdleMs`, `maxSessions`).
 - `Ctrl+C` or `SIGTERM` closes the sessions and stops the server.
 
 Claude Code:
