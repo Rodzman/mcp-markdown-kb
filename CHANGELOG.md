@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Optional Streamable HTTP transport: `--http` with `--port` (default 3000)
+  and `--host` (default `127.0.0.1`), serving MCP at `/mcp`. One session per
+  client; idle sessions close after 30 minutes, and at most 100 are open
+  at once. On loopback, requests with a foreign `Host` or `Origin` are refused
+  (DNS rebinding). `MARKDOWN_KB_TOKEN` requires a bearer token, and is
+  mandatory on non-loopback addresses. Library: `startHttpServer()`.
 - The notes folder is watched while the server runs. Created, edited, renamed
   and deleted notes are re-read one by one and the index is updated in place.
   Clients get `notifications/resources/list_changed` when the note list

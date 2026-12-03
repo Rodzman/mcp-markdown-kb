@@ -12,5 +12,6 @@ export {
   type Watcher,
 } from './kb.ts';
 export { createServer, SERVER_NAME, SERVER_VERSION } from './server.ts';
+export { isLoopback, MCP_PATH, startHttpServer, type HttpServer, type HttpServerOptions } from './http.ts';
 export { extractInlineTags, fileStem, parseFrontmatter, parseNote, type Note } from './markdown.ts';
 export { Bm25Index, snippet, tokenize, type Bm25Options, type SearchHit } from './search.ts';
