@@ -7,7 +7,8 @@ notes, and Claude can find the right note, follow links between notes, and
 quote from them.
 
 No database, no embeddings, no API keys: everything is indexed in memory at
-startup with a small BM25 implementation written for this project.
+startup with a small BM25 implementation written for this project, and kept
+up to date as you edit notes.
 
 ## What it exposes
 
@@ -18,7 +19,7 @@ startup with a small BM25 implementation written for this project.
 | `list_notes` | Every note, optionally filtered by tag. |
 | `get_backlinks` | Notes that link to a given note through `[[wikilinks]]` or relative `.md` links. |
 | `list_tags` | Tag cloud with counts. |
-| `reindex` | Re-scan the folder after you edit notes. |
+| `reindex` | Re-scan the whole folder. Rarely needed: changes are picked up automatically unless watching is off. |
 
 Every note is also published as a resource at `note:///<relative/path.md>`
 with `text/markdown` content, so clients that support resources can attach a
@@ -86,6 +87,15 @@ npx -y @rodzman/mcp-markdown-kb ~/notes
 The server speaks MCP over stdio. Logs go to stderr so they never corrupt the
 protocol stream.
 
+The folder is watched while the server runs: when a note is created, edited,
+renamed or deleted, only that note is re-read and the search index is updated
+in place. If the list of notes changes (a note is added or removed, or its
+title or tags change), the server sends `notifications/resources/list_changed`
+to the client. Pass `--no-watch` (or set `MARKDOWN_KB_WATCH=0`) to turn this
+off and use the `reindex` tool instead. If the system refuses to watch the
+folder, for example because the Linux inotify watch limit is reached, the
+server logs it to stderr and keeps running without watching.
+
 ### Claude Desktop
 
 Add to `claude_desktop_config.json`:
@@ -137,6 +147,12 @@ await kb.load();
 kb.search('sliding window', { tag: 'backend', limit: 5 });
 kb.backlinks('rate-limiting.md');
 
+// Keep the index up to date while the process runs:
+// (log to stderr: with the stdio transport, stdout is the MCP channel)
+const watcher = kb.watch({ onChange: ({ updated, removed }) => console.error(updated, removed) });
+// ... watcher.close();
+// Or re-read specific paths yourself: await kb.refresh(['new-note.md']);
+
 // Or embed the MCP server in your own process:
 await createServer(kb).connect(new StdioServerTransport());
 ```
@@ -144,7 +160,8 @@ await createServer(kb).connect(new StdioServerTransport());
 Also exported: `parseNote`, `parseFrontmatter`, `extractInlineTags`,
 `fileStem`, `Bm25Index`, `tokenize`, `snippet`, `SERVER_NAME`,
 `SERVER_VERSION` and the `Note`, `SearchResult`, `SearchOptions`,
-`SearchHit` and `Bm25Options` types.
+`RefreshResult`, `WatchOptions`, `Watcher`, `SearchHit` and `Bm25Options`
+types.
 
 ## Development
 

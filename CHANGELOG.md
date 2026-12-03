@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The notes folder is watched while the server runs. Created, edited, renamed
+  and deleted notes are re-read one by one and the index is updated in place.
+  Clients get `notifications/resources/list_changed` when the note list
+  changes. Turn it off with `--no-watch` or `MARKDOWN_KB_WATCH=0`.
+- `KnowledgeBase.watch()` and `KnowledgeBase.refresh(paths)`, with the
+  `RefreshResult`, `WatchOptions` and `Watcher` types.
+
 ### Changed
 
 - Search indexes every script: Cyrillic, Greek, Arabic, Hebrew, Devanagari,
