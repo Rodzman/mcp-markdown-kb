@@ -148,7 +148,8 @@ kb.search('sliding window', { tag: 'backend', limit: 5 });
 kb.backlinks('rate-limiting.md');
 
 // Keep the index up to date while the process runs:
-const watcher = kb.watch({ onChange: ({ updated, removed }) => console.log(updated, removed) });
+// (log to stderr: with the stdio transport, stdout is the MCP channel)
+const watcher = kb.watch({ onChange: ({ updated, removed }) => console.error(updated, removed) });
 // ... watcher.close();
 // Or re-read specific paths yourself: await kb.refresh(['new-note.md']);
 

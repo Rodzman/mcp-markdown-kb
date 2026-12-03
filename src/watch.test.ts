@@ -1,6 +1,6 @@
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
@@ -83,6 +83,45 @@ describe('KnowledgeBase.refresh', () => {
     const deleted = await kb.refresh(['moved']);
     assert.deepEqual(deleted, { updated: [], removed: ['moved/b.md'], listChanged: true });
     assert.deepEqual(kb.list().map((n) => n.path), ['a.md']);
+  });
+
+  it('handles a note file replaced by a folder of the same name, and the reverse', async () => {
+    await rm(join(root, 'a.md'));
+    await write(root, 'a.md/child.md', '# Child\n');
+    const toFolder = await kb.refresh(['a.md']);
+    assert.deepEqual(toFolder, { updated: ['a.md/child.md'], removed: ['a.md'], listChanged: true });
+
+    await rm(join(root, 'a.md'), { recursive: true });
+    await write(root, 'a.md', '# Alpha again\n');
+    const toFile = await kb.refresh(['a.md']);
+    assert.deepEqual(toFile, { updated: ['a.md'], removed: ['a.md/child.md'], listChanged: true });
+    assert.deepEqual(kb.list().map((n) => n.path), ['a.md', 'sub/b.md']);
+  });
+
+  it('does not follow symbolic links, also in parent folders (like load)', async () => {
+    const outside = await mkdtemp(join(tmpdir(), 'mdkb-outside-'));
+    try {
+      await write(outside, 'secret.md', '# Secret\nhunter2\n');
+      await symlink(outside, join(root, 'linked'));
+      await symlink(join(outside, 'secret.md'), join(root, 'direct.md'));
+      const result = await kb.refresh(['linked', 'linked/secret.md', 'direct.md']);
+      assert.deepEqual(result, { updated: [], removed: [], listChanged: false });
+      assert.deepEqual(kb.search('hunter2'), []);
+      await kb.load();
+      assert.deepEqual(kb.search('hunter2'), []);
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it('runs load() and refresh() one at a time, in call order', async () => {
+    const done: string[] = [];
+    const loading = kb.load().then(() => done.push('load'));
+    await write(root, 'a.md', '# Alpha\nfresh guavas\n');
+    const refreshing = kb.refresh(['a.md']).then(() => done.push('refresh'));
+    await Promise.all([loading, refreshing]);
+    assert.deepEqual(done, ['load', 'refresh']);
+    assert.equal(kb.search('guavas')[0]?.path, 'a.md');
   });
 
   it('ignores hidden paths, node_modules, other files and paths outside the root', async () => {

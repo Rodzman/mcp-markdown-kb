@@ -56,6 +56,12 @@ export class KnowledgeBase {
   /** Lower-cased title / file stem / path -> note path, for resolving links. */
   #aliases = new Map<string, string>();
   #loadedAt: Date | null = null;
+  /**
+   * `load()` and `refresh()` run one at a time, in call order. Without this, a
+   * full reload that started earlier could replace a newer refresh with the
+   * snapshot it read before.
+   */
+  #lock: Promise<unknown> = Promise.resolve();
 
   constructor(root: string) {
     this.root = resolve(root);
@@ -69,7 +75,18 @@ export class KnowledgeBase {
     return this.#loadedAt;
   }
 
-  async load(): Promise<void> {
+  load(): Promise<void> {
+    return this.#exclusive(() => this.#loadNow());
+  }
+
+  /** Run `task` after every earlier `load()` / `refresh()` has finished. */
+  #exclusive<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.#lock.then(task, task);
+    this.#lock = run.catch(() => undefined);
+    return run;
+  }
+
+  async #loadNow(): Promise<void> {
     const notes = new Map<string, Note>();
     const index = new Bm25Index<string>();
     for (const abs of await walk(this.root)) {
@@ -93,7 +110,12 @@ export class KnowledgeBase {
    * or every note under it when it was a folder. Hidden paths, `node_modules`
    * and non-Markdown files are ignored.
    */
-  async refresh(paths: Iterable<string>): Promise<RefreshResult> {
+  refresh(paths: Iterable<string>): Promise<RefreshResult> {
+    const list = [...paths];
+    return this.#exclusive(() => this.#refreshNow(list));
+  }
+
+  async #refreshNow(paths: readonly string[]): Promise<RefreshResult> {
     const updated: string[] = [];
     const removed: string[] = [];
     let listChanged = false;
@@ -109,16 +131,20 @@ export class KnowledgeBase {
       const rel = posix.normalize(toPosix(raw)).replace(/^\.?\/+/, '').replace(/\/+$/, '');
       if (!rel || rel === '.' || rel === '..' || rel.startsWith('../') || isIgnored(rel)) continue;
       const abs = join(this.root, ...rel.split('/'));
-      // lstat, like walk(): symbolic links are not followed.
-      const info = await lstat(abs).catch(() => null);
+      // lstat, like walk(): symbolic links are not followed, neither at the end
+      // of the path nor in a parent folder (which could point outside the root).
+      const info = (await hasSymlinkedParent(this.root, rel)) ? null : await lstat(abs).catch(() => null);
 
       if (info?.isDirectory()) {
+        removeNote(rel); // It may have been a note file before.
         const files = new Set((await walk(abs)).map((f) => toPosix(relative(this.root, f))));
         for (const path of [...this.#notes.keys()]) {
           if (path.startsWith(`${rel}/`) && !files.has(path)) removeNote(path);
         }
         for (const file of files) listChanged = (await this.#upsert(file, updated)) || listChanged;
       } else if (info?.isFile() && isMarkdown(rel)) {
+        // It may have been a folder of notes before.
+        for (const path of [...this.#notes.keys()]) if (path.startsWith(`${rel}/`)) removeNote(path);
         listChanged = (await this.#upsert(rel, updated)) || listChanged;
       } else {
         // Gone (or no longer a Markdown file): drop the note and anything that lived under it.
@@ -190,12 +216,14 @@ export class KnowledgeBase {
     return !before || before.title !== note.title || before.tags.join('\0') !== note.tags.join('\0');
   }
 
-  async #reloadAndDiff(): Promise<RefreshResult> {
-    const before = this.#notes;
-    await this.load();
-    const removed = [...before.keys()].filter((p) => !this.#notes.has(p));
-    const updated = [...this.#notes.keys()];
-    return { updated, removed, listChanged: true };
+  #reloadAndDiff(): Promise<RefreshResult> {
+    return this.#exclusive(async () => {
+      const before = this.#notes;
+      await this.#loadNow();
+      const removed = [...before.keys()].filter((p) => !this.#notes.has(p));
+      const updated = [...this.#notes.keys()];
+      return { updated, removed, listChanged: true };
+    });
   }
 
   list(tag?: string): Note[] {
@@ -317,6 +345,18 @@ function buildAliases(notes: ReadonlyMap<string, Note>): Map<string, string> {
     aliases.set(note.title.toLowerCase(), path);
   }
   return aliases;
+}
+
+/** True if any folder between `root` and `rel` (exclusive) is a symbolic link or not a folder. */
+async function hasSymlinkedParent(root: string, rel: string): Promise<boolean> {
+  const parts = rel.split('/').slice(0, -1);
+  let current = root;
+  for (const part of parts) {
+    current = join(current, part);
+    const info = await lstat(current).catch(() => null);
+    if (!info || !info.isDirectory()) return true;
+  }
+  return false;
 }
 
 function isMarkdown(name: string): boolean {
